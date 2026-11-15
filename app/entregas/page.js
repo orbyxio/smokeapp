@@ -96,6 +96,44 @@ function Ganhos() {
   );
 }
 
+function LojaMotoboy() {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const load = async () => {
+    const r = await supabase.rpc('store_status');
+    const row = Array.isArray(r.data) ? r.data[0] : r.data;
+    if (row) setSt(row);
+  };
+  useEffect(() => { load(); }, []);
+  async function mudar(mode) {
+    setBusy(true); setErr('');
+    const { error } = await supabase.rpc('set_store_mode', { p_mode: mode });
+    setBusy(false);
+    if (error) { setErr('Não consegui mudar: ' + error.message); return; }
+    load();
+  }
+  const OPCOES = { auto: 'Pelo horário', aberta: 'Sempre aberta', fechada: 'Fechada agora' };
+  return (
+    <div className="card">
+      <b style={{ fontSize: 17 }}>Loja aberta ou fechada</b>
+      {!st && <p className="muted">Carregando...</p>}
+      {st && (
+        <>
+          <p style={{ margin: '6px 0' }}>Agora a loja está <b style={{ color: st.is_open ? '#12a150' : '#d6204b' }}>{st.is_open ? 'ABERTA' : 'FECHADA'}</b>.</p>
+          <p className="muted" style={{ margin: '0 0 10px' }}>Fechada: o cliente não consegue finalizar pedido. Pelo horário: abre das {st.open_time} às {st.close_time}.</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {Object.entries(OPCOES).map(([k, label]) => (
+              <button key={k} type="button" disabled={busy} className={st.mode === k ? '' : 'ghost'} onClick={() => mudar(k)}>{label}</button>
+            ))}
+          </div>
+          {err && <p style={{ color: '#d6204b' }}>{err}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 function Entregas() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
@@ -169,7 +207,7 @@ function Entregas() {
         ))}
       </div>
       {tab === 'ganhos' && <Ganhos />}
-      {tab === 'ajustes' && <AlertSettings kind="courier" />}
+      {tab === 'ajustes' && (<><LojaMotoboy /><AlertSettings kind="courier" /></>)}
       {tab === 'entregas' && (
         <>
       <div className="card"><h2>Você recebe hoje: {brl(total)}</h2></div>
@@ -183,6 +221,7 @@ function Entregas() {
           <div className="row"><b>#{o.id} · {o.first_name}</b><span className="tag">{o.status}</span></div>
           <p>{o.items}</p>
           <p><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.address)}`} target="_blank" rel="noreferrer">{o.address}</a></p>
+          <p><b>Valor do pedido: {brl(o.total)}</b></p>
           <p><b>Pagamento: {({ pix: 'Pix', card: 'Cartão', cash: 'Dinheiro' })[o.payment_method] || o.payment_method}</b></p>
           <p className="muted">Você ganha {brl(o.courier_pay)}</p>
           {o.status === 'novo' && <button onClick={() => act('take_order', o.id)}>Peguei</button>}

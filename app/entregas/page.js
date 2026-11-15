@@ -96,36 +96,6 @@ function Ganhos() {
   );
 }
 
-function Catalogo() {
-  const [rows, setRows] = useState(null);
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    supabase.rpc('courier_catalog').then(({ data, error }) => {
-      if (error) { setErr(error.message); return; }
-      setRows(data || []);
-    });
-  }, []);
-  if (err) return <div className="card"><p style={{ color: '#d6204b' }}>Não consegui carregar: {err}</p></div>;
-  if (!rows) return <div className="card"><p className="muted">Carregando...</p></div>;
-  if (rows.length === 0) return <div className="card"><p className="muted">Nenhum produto cadastrado.</p></div>;
-  const marcas = [...new Set(rows.map((r) => r.brand || 'Outros'))];
-  return (
-    <>
-      {marcas.map((m) => (
-        <div className="card" key={m}>
-          <b style={{ fontSize: 17 }}>{m}</b>
-          {rows.filter((r) => (r.brand || 'Outros') === m).map((r) => (
-            <div key={r.id} className="row" style={{ borderTop: '1px solid rgba(20,16,31,.08)', padding: '8px 0' }}>
-              <span>{r.name}</span>
-              <b>{Number(r.price_min) === Number(r.price_max) ? brl(r.price_min) : `${brl(r.price_min)} a ${brl(r.price_max)}`}</b>
-            </div>
-          ))}
-        </div>
-      ))}
-    </>
-  );
-}
-
 function LojaMotoboy() {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -229,7 +199,7 @@ function Entregas() {
         </div>
       )}
       <div className="tabs">
-        {['entregas', 'ganhos', 'catálogo', 'ajustes'].map((t) => (
+        {['entregas', 'ganhos', 'ajustes'].map((t) => (
           <button key={t} className={tab === t ? '' : 'ghost'} onClick={() => setTab(t)}>
             {t}
             {t === 'entregas' && abertos.some((o) => o.status === 'novo') && <span className="tabdot">{abertos.filter((o) => o.status === 'novo').length}</span>}
@@ -237,7 +207,6 @@ function Entregas() {
         ))}
       </div>
       {tab === 'ganhos' && <Ganhos />}
-      {tab === 'catálogo' && <Catalogo />}
       {tab === 'ajustes' && (<><LojaMotoboy /><AlertSettings kind="courier" /></>)}
       {tab === 'entregas' && (
         <>

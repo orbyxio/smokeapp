@@ -408,6 +408,8 @@ function Estoque() {
     .filter((p) => p.active !== false)
     .flatMap((p) => (p.variants || []).filter((v) => Number(v.stock) <= LOW).map((v) => ({ p, v })))
     .sort((x, y) => x.v.stock - y.v.stock);
+  const ativos = prods.filter((p) => p.active !== false);
+  const totalPods = ativos.reduce((t, p) => t + (p.variants || []).reduce((x, v) => x + Math.max(0, Number(v.stock) || 0), 0), 0);
   const shown = prods.filter((p) => {
     const t = q.trim().toLowerCase();
     return !t || p.name.toLowerCase().includes(t) || (p.brand || '').toLowerCase().includes(t);
@@ -455,6 +457,29 @@ function Estoque() {
   return (
     <>
       <datalist id="marcas">{brands.map((b) => <option key={b} value={b} />)}</datalist>
+
+      <div className="card">
+        <b style={{ fontSize: 17 }}>Estoque total: {totalPods} {totalPods === 1 ? 'pod' : 'pods'}</b>
+        <p className="muted" style={help}>Soma de todos os sabores dos produtos visíveis na loja.</p>
+        {ativos.length > 0 && (
+          <details>
+            <summary style={{ cursor: 'pointer' }}>Ver por produto</summary>
+            {ativos.map((p) => (
+              <div key={p.id} style={{ ...line, padding: '8px 0' }}>
+                <div className="row">
+                  <b>{p.name}</b>
+                  <b>{(p.variants || []).reduce((x, v) => x + Math.max(0, Number(v.stock) || 0), 0)}</b>
+                </div>
+                {(p.variants || []).map((v) => (
+                  <div key={v.id} className="row muted" style={{ fontSize: 14 }}>
+                    <span>{v.label}</span><span>{v.stock}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </details>
+        )}
+      </div>
 
       {low.length > 0 && (
         <div className="card">

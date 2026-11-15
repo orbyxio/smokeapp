@@ -395,6 +395,7 @@ function Estoque() {
   const [preview, setPreview] = useState('');
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
+  const [lowAll, setLowAll] = useState(false);
   const pick = useRef(null);
 
   const load = () => {
@@ -485,12 +486,17 @@ function Estoque() {
         <div className="card">
           <b style={{ fontSize: 17 }}>Estoque baixo ({low.length})</b>
           <p className="muted" style={help}>Sabores com {LOW} unidades ou menos. Hora de repor.</p>
-          {low.map(({ p, v }) => (
+          {(lowAll ? low : low.slice(0, 5)).map(({ p, v }) => (
             <div key={v.id} className="row" style={{ ...line, padding: '8px 0' }}>
               <span>{p.name} · {v.label}</span>
               <b style={{ color: '#d6204b' }}>{v.stock <= 0 ? 'Zerado' : `${v.stock} restantes`}</b>
             </div>
           ))}
+          {low.length > 5 && (
+            <button type="button" className="ghost" style={{ marginTop: 8 }} onClick={() => setLowAll(!lowAll)}>
+              {lowAll ? 'Ver menos' : `Ver mais (${low.length - 5})`}
+            </button>
+          )}
         </div>
       )}
 

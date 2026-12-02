@@ -123,6 +123,7 @@ function Pedidos({ onCount }) {
             <p>{(o.order_items || []).map((i) => `${i.qty}x ${i.item_label}`).join(', ')}</p>
             <p className="muted">{o.address} · {o.customer_phone}</p>
             <p>{brl(o.total)}{o.zone_name ? ` (entrega ${brl(o.delivery_fee)})` : ''} · {PAY[o.payment_method]} · {o.payment_status === 'pendente' ? 'pagamento pendente' : o.payment_status}</p>
+            {o.payment_method === 'cash' && o.change_for && <p><b>Troco para {brl(o.change_for)}</b> (levar {brl(Number(o.change_for) - Number(o.total))})</p>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {o.payment_status === 'pendente' && o.status !== 'cancelado' && <button onClick={() => act('mark_paid', o.id)}>Confirmar pagamento</button>}
               {wa && <a className="btn ghost" href={wa} target="_blank" rel="noreferrer">WhatsApp do cliente</a>}

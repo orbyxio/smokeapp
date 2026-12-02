@@ -129,7 +129,7 @@ export default function Loja() {
   const [slide, setSlide] = useState(0);
   const [toast, setToast] = useState(null);
 
-  const [f, setF] = useState({ name: '', phone: '', payment: 'pix', cep: '', street: '', number: '', comp: '', bairro: '', city: '', uf: '' });
+  const [f, setF] = useState({ name: '', phone: '', payment: 'pix', troco: 'nao', trocoPara: '', cep: '', street: '', number: '', comp: '', bairro: '', city: '', uf: '' });
   // cep: 'idle' | 'loading' | 'ok' | 'notfound' | 'error'
   const [cepState, setCepState] = useState('idle');
   // quote: null | 'loading' | 'out' | 'error' | { zone, fee }
@@ -309,7 +309,10 @@ export default function Loja() {
   const cepDigits = f.cep.replace(/\D/g, '');
   const fee = quote && typeof quote === 'object' ? Number(quote.fee) || 0 : 0;
   const total = subtotal + fee;
-  const canSend = !closed && quote && typeof quote === 'object' && f.street.trim() && f.number.trim();
+  const trocoNum = Number(String(f.trocoPara).replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) || 0;
+  const pedeTroco = f.payment === 'cash' && f.troco === 'sim';
+  const trocoOk = !pedeTroco || trocoNum > total;
+  const canSend = !closed && quote && typeof quote === 'object' && f.street.trim() && f.number.trim() && trocoOk;
   const maskCep = (v) => { const d = v.replace(/\D/g, '').slice(0, 8); return d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; };
   const copy = async (t) => {
     try {
@@ -358,13 +361,14 @@ export default function Loja() {
     const { data, error } = await supabase.rpc('create_order', {
       p_name: f.name, p_phone: f.phone, p_address: address, p_payment: f.payment, p_items: items,
       p_city: f.city, p_bairro: f.bairro || '',
+      p_change_for: pedeTroco ? trocoNum : null,
     });
     setBusy(false);
     if (error) { setErr(error.message); load(); return; }
     closeAll();
     setDone({ pay: f.payment, total, name: f.name.trim().split(' ')[0] });
     setCart({});
-    setF((x) => ({ ...x, cep: '', street: '', number: '', comp: '', bairro: '', city: '', uf: '' }));
+    setF((x) => ({ ...x, troco: 'nao', trocoPara: '', cep: '', street: '', number: '', comp: '', bairro: '', city: '', uf: '' }));
   }
 
   /* ---------- pedido recebido ---------- */
@@ -789,8 +793,32 @@ export default function Loja() {
                     ))}
                   </div>
 
+                  {f.payment === 'cash' && (
+                    <div style={{ margin: '10px 0' }}>
+                      <p style={{ margin: '0 0 6px', fontWeight: 700 }}>Precisa de troco?</p>
+                      <div className="paygrid">
+                        <button type="button" className={`opt${f.troco === 'nao' ? ' on' : ''}`} onClick={() => setF({ ...f, troco: 'nao', trocoPara: '' })}>Não preciso</button>
+                        <button type="button" className={`opt${f.troco === 'sim' ? ' on' : ''}`} onClick={() => setF({ ...f, troco: 'sim' })}>Sim, preciso</button>
+                      </div>
+                      {f.troco === 'sim' && (
+                        <>
+                          <input
+                            style={{ marginTop: 8 }}
+                            inputMode="decimal"
+                            placeholder="Troco para quanto? Ex.: 100"
+                            value={f.trocoPara}
+                            onChange={upd('trocoPara')}
+                            required
+                          />
+                          {trocoNum > 0 && trocoNum <= total && <p className="err">O valor precisa ser maior que o total ({brl(total)}).</p>}
+                          {trocoNum > total && <p className="muted" style={{ margin: '4px 0 0' }}>O entregador leva {brl(trocoNum - total)} de troco.</p>}
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {err && <p className="err">{err}</p>}
-                  <button className="cta" disabled={busy || !canSend}>{busy ? 'Enviando...' : closed ? 'Loja fechada no momento' : canSend ? `Confirmar pedido · ${brl(total)}` : 'Informe o CEP para continuar'}</button>
+                  <button className="cta" disabled={busy || !canSend}>{busy ? 'Enviando...' : closed ? 'Loja fechada no momento' : canSend ? `Confirmar pedido · ${brl(total)}` : !trocoOk && quote && typeof quote === 'object' ? 'Informe o valor do troco' : 'Informe o CEP para continuar'}</button>
                 </form>
               </>
             )}

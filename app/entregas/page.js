@@ -155,7 +155,7 @@ function Entregas() {
       const ids = novos.filter((id) => !seen.current.has(id));
       if (ids.length) {
         alertNewOrder();
-        setFresh((f) => [...list.filter((o) => ids.includes(o.id)).map((o) => ({ id: o.id, address: o.address })), ...f].slice(0, 5));
+        setFresh((f) => [...list.filter((o) => ids.includes(o.id)).map((o) => ({ id: o.id, address: o.address, troco: o.payment_method === 'cash' && o.change_for ? Number(o.change_for) - Number(o.total) : 0 })), ...f].slice(0, 5));
       }
     }
     seen.current = new Set([...(seen.current || []), ...novos]);
@@ -194,7 +194,7 @@ function Entregas() {
       {fresh.length > 0 && (
         <div className="card" role="alert" style={{ background: '#14101f', color: '#fff' }}>
           <b style={{ fontSize: 17 }}>Entrega nova</b>
-          {fresh.map((n) => <p key={n.id} style={{ margin: '4px 0', color: '#fff' }}>#{n.id} · {n.address}</p>)}
+          {fresh.map((n) => <p key={n.id} style={{ margin: '4px 0', color: '#fff' }}>#{n.id} · {n.address}{n.troco > 0 ? ` · levar troco ${brl(n.troco)}` : ''}</p>)}
           <button type="button" style={{ marginTop: 8, background: '#fff', color: '#14101f' }} onClick={() => setFresh([])}>Ok, vi</button>
         </div>
       )}
@@ -223,6 +223,9 @@ function Entregas() {
           <p><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.address)}`} target="_blank" rel="noreferrer">{o.address}</a></p>
           <p><b>Pagamento: {({ pix: 'Pix', card: 'Cartão', cash: 'Dinheiro' })[o.payment_method] || o.payment_method}</b></p>
           <p style={{ fontSize: 18 }}><b>VALOR A COBRAR: {brl(o.total)}</b></p>
+          {o.payment_method === 'cash' && (o.change_for
+            ? <p style={{ fontSize: 18, color: '#d6204b' }}><b>LEVAR TROCO: {brl(Number(o.change_for) - Number(o.total))}</b> <span className="muted" style={{ fontSize: 14 }}>(cliente paga com {brl(o.change_for)})</span></p>
+            : <p className="muted">Sem troco</p>)}
           <p className="muted">Você ganha {brl(o.courier_pay)}</p>
           {o.status === 'novo' && <button onClick={() => act('take_order', o.id)}>Peguei</button>}
           {o.status === 'em_entrega' && !chegou[o.id] && <button type="button" className="ghost" style={{ marginBottom: 8 }} onClick={() => setChegou((c) => ({ ...c, [o.id]: true }))}>Cheguei</button>}

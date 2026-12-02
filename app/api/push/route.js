@@ -19,7 +19,7 @@ export async function POST(request) {
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false },
   });
-  const { data: o } = await db.from('orders').select('id,total,payment_method,address,order_items(item_label,qty)').eq('id', id).single();
+  const { data: o } = await db.from('orders').select('id,total,payment_method,change_for,address,order_items(item_label,qty)').eq('id', id).single();
   if (!o) return new Response('sem pedido', { status: 404 });
   const { data: subs } = await db.from('push_subscriptions').select('*');
 
@@ -34,9 +34,10 @@ export async function POST(request) {
   const first = its[0] ? `${its[0].qty}x ${its[0].item_label}` : '';
   const prod = first ? first + (its.length > 1 ? ` +${its.length - 1}` : '') : '';
   const titulo = prod ? `Pedido novo - ${prod}` : 'Pedido novo';
+  const troco = o.payment_method === 'cash' && o.change_for ? ` · Levar troco: ${brl(Number(o.change_for) - Number(o.total))}` : '';
   const msg = {
-    admin: { title: titulo, body: `${pay}: ${brl(o.total)}`, tag: `p${o.id}`, url: '/admin' },
-    courier: { title: 'Entrega nova', body: o.address || `${pay}: ${brl(o.total)}`, tag: `p${o.id}`, url: '/entregas' },
+    admin: { title: titulo, body: `${pay}: ${brl(o.total)}${troco}`, tag: `p${o.id}`, url: '/admin' },
+    courier: { title: 'Entrega nova', body: `${o.address || ''}\n${pay}: ${brl(o.total)}${troco}`.trim(), tag: `p${o.id}`, url: '/entregas' },
   };
 
   let sent = 0;

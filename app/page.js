@@ -46,6 +46,8 @@ function pixPayload(chave, valor, txid) {
 }
 
 const WA = process.env.NEXT_PUBLIC_WHATSAPP;
+const WA_MOTOBOY = '5519995867893'; // entregas na zona rural: cliente manda a localização direto para ele
+const isRural = (q) => !!(q && typeof q === 'object' && /zona rural/i.test(q.zone || ''));
 const wa = (t) => `https://wa.me/${WA}?text=${encodeURIComponent(t)}`;
 
 // Tenta primeiro com foto e marca; se essas colunas ainda não existirem no
@@ -399,7 +401,7 @@ export default function Loja() {
       if (row && row.total != null) tot = Number(row.total);
     }
     setComp(''); setCompErr('');
-    setDone({ pay: f.payment, total: tot, name: f.name.trim().split(' ')[0], id: data, phone: f.phone });
+    setDone({ pay: f.payment, total: tot, name: f.name.trim().split(' ')[0], id: data, phone: f.phone, rural: isRural(quote) });
     setCart({});
     setF((x) => ({ ...x, troco: 'nao', trocoPara: '', cep: '', street: '', number: '', comp: '', bairro: '', city: '', uf: '' }));
   }
@@ -423,6 +425,26 @@ export default function Loja() {
     } catch {
       return file;
     }
+  }
+
+  // zona rural: pega o GPS do celular e abre o WhatsApp do motoboy com o pedido e a localização
+  const [locBusy, setLocBusy] = useState(false);
+  function sendLoc() {
+    const nome = done && done.name ? done.name : 'cliente';
+    const ped = done && done.id ? ` do pedido #${done.id}` : '';
+    const abrir = (link) => {
+      const msg = link
+        ? `Oi! Sou ${nome}${ped} (zona rural). Minha localização para a entrega: ${link}`
+        : `Oi! Sou ${nome}${ped} (zona rural). Vou te mandar minha localização por aqui.`;
+      window.location.href = `https://wa.me/${WA_MOTOBOY}?text=${encodeURIComponent(msg)}`;
+    };
+    if (!navigator.geolocation) return abrir('');
+    setLocBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setLocBusy(false); abrir(`https://maps.google.com/?q=${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)}`); },
+      () => { setLocBusy(false); abrir(''); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+    );
   }
 
   async function sendComp(e) {
@@ -477,6 +499,14 @@ export default function Loja() {
             )
           ) : (
             <p className="muted">O pagamento será feito na entrega.</p>
+          )}
+          {done.rural && (
+            <div style={{ margin: '12px 0', padding: 12, borderRadius: 14, background: '#fff4e0', color: '#6b4300', textAlign: 'left' }}>
+              <b>Você está na zona rural.</b> Envie sua localização para o entregador te achar mais fácil.
+              <button type="button" className="cta" style={{ width: '100%', marginTop: 10 }} onClick={sendLoc} disabled={locBusy}>
+                {locBusy ? 'Pegando sua localização...' : 'Enviar minha localização'}
+              </button>
+            </div>
           )}
           <div className="stack">
             <a className="btn ghost" href={wa(`Oi! Sou ${done.name || 'cliente'}, quero acompanhar meu pedido${done.id ? ' #' + done.id : ''} de ${brl(done.total)}.`)}>Acompanhar pedido</a>
@@ -827,6 +857,7 @@ export default function Loja() {
                   {quote && typeof quote === 'object' && (
                     <div className="sumline total"><span>Total</span><b>{brl(total)}</b></div>
                   )}
+                  {isRural(quote) && <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>Zona rural: depois do pedido você vai poder mandar sua localização direto para o entregador.</p>}
                 </div>
 
                 <form onSubmit={send}>

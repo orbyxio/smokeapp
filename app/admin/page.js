@@ -31,6 +31,7 @@ function Pedidos({ onCount }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('abertos');
   const [fresh, setFresh] = useState([]); // pedidos novos ainda não vistos
+  const [compUrl, setCompUrl] = useState({}); // links temporários dos comprovantes
   const limRef = useRef(50);
   const lastMax = useRef(null);
   limRef.current = limit;
@@ -73,6 +74,11 @@ function Pedidos({ onCount }) {
   }, []);
   useEffect(() => { load(); }, [limit]);
 
+  const openComp = async (o) => {
+    const { data, error } = await supabase.storage.from('comprovantes').createSignedUrl(o.receipt_path, 600);
+    if (error) return alert('Não consegui abrir o comprovante: ' + error.message);
+    setCompUrl((m) => ({ ...m, [o.id]: data.signedUrl }));
+  };
   const act = async (fn, id) => { const { error } = await supabase.rpc(fn, { p_id: id }); if (error) alert(error.message); load(); };
 
   const FILTERS = { abertos: 'Em aberto', arquivados: 'Arquivados', cancelados: 'Cancelados', todos: 'Todos' };
@@ -124,8 +130,18 @@ function Pedidos({ onCount }) {
             <p className="muted">{o.address} · {o.customer_phone}</p>
             <p>{brl(o.total)}{o.zone_name ? ` (entrega ${brl(o.delivery_fee)})` : ''} · {PAY[o.payment_method]} · {o.payment_status === 'pendente' ? 'pagamento pendente' : o.payment_status}</p>
             {o.payment_method === 'cash' && o.change_for && <p><b>Troco para {brl(o.change_for)}</b> (levar {brl(Number(o.change_for) - Number(o.total))})</p>}
+            {o.payment_method === 'pix' && o.payment_status === 'pendente' && o.status === 'novo' && (
+              <p style={{ color: '#c77700', margin: '4px 0' }}>
+                <b>{o.receipt_status === 'conferir' ? 'Conferir comprovante' : 'Aguardando o Pix'}</b>
+                {o.receipt_status === 'conferir' ? `: ${o.receipt_note || ''}` : '. O motoboy só recebe depois do pagamento confirmado.'}
+              </p>
+            )}
+            {o.receipt_status === 'ok' && <p style={{ color: '#0f9d6b', margin: '4px 0' }}><b>Pix conferido automaticamente</b></p>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {o.payment_status === 'pendente' && o.status !== 'cancelado' && <button onClick={() => act('mark_paid', o.id)}>Confirmar pagamento</button>}
+              {o.receipt_path && (compUrl[o.id]
+                ? <a className="btn ghost" href={compUrl[o.id]} target="_blank" rel="noreferrer">Abrir comprovante</a>
+                : <button className="ghost" onClick={() => openComp(o)}>Ver comprovante</button>)}
               {wa && <a className="btn ghost" href={wa} target="_blank" rel="noreferrer">WhatsApp do cliente</a>}
               {['novo', 'em_entrega'].includes(o.status) && <button className="ghost" onClick={() => confirm('Cancelar pedido?') && act('cancel_order', o.id)}>Cancelar</button>}
             </div>

@@ -12,8 +12,8 @@ export async function POST(request) {
   if (!process.env.PUSH_SECRET || request.headers.get('x-push-secret') !== process.env.PUSH_SECRET) {
     return new Response('negado', { status: 401 });
   }
-  let id;
-  try { id = (await request.json()).order_id; } catch { return new Response('ruim', { status: 400 }); }
+  let id, only;
+  try { const b = await request.json(); id = b.order_id; only = b.only; } catch { return new Response('ruim', { status: 400 }); }
   if (!id) return new Response('ruim', { status: 400 });
 
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
@@ -21,7 +21,9 @@ export async function POST(request) {
   });
   const { data: o } = await db.from('orders').select('id,total,payment_method,change_for,address,order_items(item_label,qty)').eq('id', id).single();
   if (!o) return new Response('sem pedido', { status: 404 });
-  const { data: subs } = await db.from('push_subscriptions').select('*');
+  let qs = db.from('push_subscriptions').select('*');
+  if (only === 'admin' || only === 'courier') qs = qs.eq('kind', only);
+  const { data: subs } = await qs;
 
   webpush.setVapidDetails(
     process.env.VAPID_SUBJECT || 'mailto:contato@example.com',

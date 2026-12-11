@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, brl } from '@/lib/supabase';
 import { LOGO } from '@/lib/logo';
+import QRCode from 'qrcode';
 
 /* ==========================================================
    EDITE AQUI: nome da loja, logo e faixas do topo
@@ -22,6 +23,27 @@ const BANNERS = [
 
 // Chave Pix (se existir a variável NEXT_PUBLIC_PIX_KEY na Vercel, ela tem prioridade)
 const PIX = process.env.NEXT_PUBLIC_PIX_KEY || '50653671830';
+
+const PIX_NOME = 'BEATRIZ KAROLINE DE LIMA'; // titular (máx. 25 letras, sem acento)
+const PIX_CIDADE = 'ARTUR NOGUEIRA';
+
+// Monta o "Pix copia e cola" (padrão do Banco Central) já com o valor do pedido
+function pixPayload(chave, valor, txid) {
+  const f = (id, v) => id + String(v.length).padStart(2, '0') + v;
+  const limpa = (t, n) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, '').toUpperCase().slice(0, n);
+  const tx = (String(txid || '').replace(/[^A-Za-z0-9]/g, '') || '***').slice(0, 25);
+  const s = f('00', '01')
+    + f('26', f('00', 'br.gov.bcb.pix') + f('01', String(chave).replace(/\D/g, '')))
+    + f('52', '0000') + f('53', '986') + f('54', Number(valor).toFixed(2))
+    + f('58', 'BR') + f('59', limpa(PIX_NOME, 25)) + f('60', limpa(PIX_CIDADE, 15))
+    + f('62', f('05', tx)) + '6304';
+  let crc = 0xffff;
+  for (let i = 0; i < s.length; i++) {
+    crc ^= s.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return s + crc.toString(16).toUpperCase().padStart(4, '0');
+}
 
 const WA = process.env.NEXT_PUBLIC_WHATSAPP;
 const wa = (t) => `https://wa.me/${WA}?text=${encodeURIComponent(t)}`;
@@ -141,6 +163,10 @@ export default function Loja() {
   const [shop, setShop] = useState(null);
   const [hp, setHp] = useState(''); // campo-isca contra robôs: pessoas nunca preenchem
   const [copied, setCopied] = useState(false);
+  const [qr, setQr] = useState('');
+  // comprovante: '' | 'enviando' | 'ok' | 'conferir' | 'erro'
+  const [comp, setComp] = useState('');
+  const [compErr, setCompErr] = useState('');
 
   const selIdx = useRef(0);
 
@@ -366,36 +392,94 @@ export default function Loja() {
     setBusy(false);
     if (error) { setErr(error.message); load(); return; }
     closeAll();
-    setDone({ pay: f.payment, total, name: f.name.trim().split(' ')[0] });
+    let tot = total;
+    if (f.payment === 'pix') {
+      const pi = await supabase.rpc('pix_info', { p_id: data, p_phone: f.phone });
+      const row = Array.isArray(pi.data) ? pi.data[0] : pi.data;
+      if (row && row.total != null) tot = Number(row.total);
+    }
+    setComp(''); setCompErr('');
+    setDone({ pay: f.payment, total: tot, name: f.name.trim().split(' ')[0], id: data, phone: f.phone });
     setCart({});
     setF((x) => ({ ...x, troco: 'nao', trocoPara: '', cep: '', street: '', number: '', comp: '', bairro: '', city: '', uf: '' }));
   }
 
+  const pixCode = done && done.pay === 'pix' ? pixPayload(PIX, done.total, done.id ? 'PEDIDO' + done.id : '') : '';
+  useEffect(() => {
+    if (!pixCode) { setQr(''); return; }
+    QRCode.toDataURL(pixCode, { margin: 1, width: 360 }).then(setQr).catch(() => setQr(''));
+  }, [pixCode]);
+
+  // diminui o print antes de enviar (mais rápido e dentro do limite do servidor)
+  async function shrink(file) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+      return blob ? new File([blob], 'comprovante.jpg', { type: 'image/jpeg' }) : file;
+    } catch {
+      return file;
+    }
+  }
+
+  async function sendComp(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file || !done) return;
+    setComp('enviando'); setCompErr('');
+    try {
+      const fd = new FormData();
+      fd.append('order_id', String(done.id));
+      fd.append('phone', done.phone || '');
+      fd.append('file', await shrink(file));
+      const r = await fetch('/api/comprovante', { method: 'POST', body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setComp('erro'); setCompErr(j.erro || 'Não consegui enviar. Tente de novo.'); return; }
+      setComp(j.status === 'ok' ? 'ok' : 'conferir');
+    } catch {
+      setComp('erro'); setCompErr('Sem conexão. Tente de novo.');
+    }
+  }
+
   /* ---------- pedido recebido ---------- */
   if (done) {
-    const pix = PIX;
     return (
       <main className="shop">
         <div className="card done">
           <div className="check"><Icon name="check" size={44} sw={3} /></div>
           <h2>Pedido recebido!</h2>
-          <p className="muted" style={{ margin: 0 }}>Total: <b style={{ color: 'var(--ink)' }}>{brl(done.total)}</b></p>
+          <p className="muted" style={{ margin: 0 }}>{done.id ? `Pedido #${done.id} · ` : ''}Total: <b style={{ color: 'var(--ink)' }}>{brl(done.total)}</b></p>
           {done.pay === 'pix' ? (
+            comp === 'ok' ? (
+              <p style={{ color: '#0f9d6b', fontWeight: 700 }}>Pagamento confirmado! Seu pedido já vai sair para entrega.</p>
+            ) : (
             <>
-              <p className="muted">Pague via Pix para a chave abaixo e envie o comprovante pelo WhatsApp.</p>
+              <p className="muted">Pague o Pix com o valor exato abaixo. O entregador sai assim que o pagamento for confirmado.</p>
+              {qr && <img src={qr} alt="QR Code do Pix" width="200" height="200" style={{ display: 'block', margin: '6px auto', borderRadius: 12, background: '#fff' }} />}
+              <p className="muted" style={{ margin: '4px 0', fontSize: 13 }}>Abra o app do banco e escaneie, ou use o Pix copia e cola:</p>
               <div className="pixbox">
-                <span>{pix}</span>
-                <button type="button" className="ghost" onClick={() => copy(pix)}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{pixCode}</span>
+                <button type="button" className="ghost" onClick={() => copy(pixCode)}>
                   {copied ? 'Copiado' : 'Copiar'}
                 </button>
               </div>
+              <p className="muted" style={{ margin: '10px 0 6px', fontSize: 14 }}>Depois de pagar, anexe o print do comprovante:</p>
+              <label className="btn cta" style={{ display: 'block', textAlign: 'center', cursor: 'pointer', opacity: comp === 'enviando' ? 0.6 : 1 }}>
+                {comp === 'enviando' ? 'Conferindo comprovante...' : comp === 'conferir' ? 'Enviar outro comprovante' : 'Anexar comprovante'}
+                <input type="file" accept="image/*" onChange={sendComp} disabled={comp === 'enviando'} style={{ display: 'none' }} />
+              </label>
+              {comp === 'conferir' && <p className="muted" style={{ marginTop: 8 }}>Recebemos seu comprovante. A loja vai conferir rapidinho e o pedido já sai.</p>}
+              {comp === 'erro' && <p className="err">{compErr}</p>}
             </>
+            )
           ) : (
             <p className="muted">O pagamento será feito na entrega.</p>
           )}
           <div className="stack">
-            <a className="btn cta" href={wa(`Oi! Sou ${done.name || 'cliente'}, acabei de fazer um pedido no site (${brl(done.total)}). Segue o comprovante.`)}>Enviar comprovante</a>
-            <a className="btn ghost" href={wa(`Oi! Sou ${done.name || 'cliente'}, quero acompanhar meu pedido de ${brl(done.total)}.`)}>Acompanhar pedido</a>
+            <a className="btn ghost" href={wa(`Oi! Sou ${done.name || 'cliente'}, quero acompanhar meu pedido${done.id ? ' #' + done.id : ''} de ${brl(done.total)}.`)}>Acompanhar pedido</a>
             <button className="ghost" onClick={() => setDone(null)}>Novo pedido</button>
           </div>
         </div>
@@ -636,7 +720,7 @@ export default function Loja() {
               <h2>Formas de pagamento</h2>
               <button className="iconbtn" aria-label="Fechar" onClick={closeAll}><Icon name="x" /></button>
             </div>
-            <div className="payrow"><span className="pico"><Icon name="pix" /></span><div><b>Pix</b><p className="muted">Pague na hora pela chave Pix e envie o comprovante pelo WhatsApp.</p></div></div>
+            <div className="payrow"><span className="pico"><Icon name="pix" /></span><div><b>Pix</b><p className="muted">Pague pelo QR Code do Pix e anexe o comprovante aqui no site.</p></div></div>
             <div className="payrow"><span className="pico"><Icon name="card" /></span><div><b>Cartão</b><p className="muted">Pague na entrega, direto na maquininha.</p></div></div>
             <div className="payrow"><span className="pico"><Icon name="cash" /></span><div><b>Dinheiro</b><p className="muted">Pague na entrega, direto ao entregador.</p></div></div>
             <div className="sheet-actions">
